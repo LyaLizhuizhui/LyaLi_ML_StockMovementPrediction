@@ -1,2 +1,6 @@
 /data/features.csv
 /data/leaderboard_preview
+/data/historical_ranked_scores.csv
+/submission_bundle/
+/__pycache__/
+ML_Competition_2026.pdf

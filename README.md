@@ -12,6 +12,22 @@ Run the notebooks in order with the Jupyter kernel working directory set to `not
 
 If `data/historical_prices.csv` is already available, start with feature engineering.
 
+## Offline submission workflow
+
+Use the **Offline submission bundle** cell in notebook 03 with `bundle_mode = "november"` for a rehearsal. Select a Python kernel with the course versions of NumPy, pandas, SciPy, scikit-learn, joblib, and threadpoolctl. Run through the baseline model comparison, then run the bundle cell. The intervening diagnostics are for model evaluation. Each build checks the package versions and creates a separate directory under `submission_bundle/`.
+
+After the December 9 close, run `python refresh_prices.py` from the project root when Yahoo Finance has published that session's bars. The script appends later stock-date records and preserves existing observations, including the November 11 snapshot. Review the printed coverage and retrieval time, rerun notebook 02, then use `bundle_mode = "final"` in notebook 03.
+
+From the final bundle directory, run the command below after placing the supplied December `test.csv` beside `predict.py`. The bundle contains the November IDs in `data/valid.csv`, so the script emits both splits. For the November rehearsal, point `--test-file` at `../../data/valid.csv` to reproduce the 1,000 November rows.
+
+```text
+python predict.py --data-dir data --model-dir artifacts --test-file test.csv --output submission_reproduced.csv
+```
+
+Compare the reproduced labels by `id` with the submission file from the same bundle. Put `submission.csv`, `predict.py`, `feature_construction.py`, `artifacts/`, `data/`, and the course report at the root of the final ZIP. The construction module documents how the frozen inputs were derived. Use the same CSV for Kaggle and the ZIP.
+
+The current fallback fits class-weighted logistic regression for each horizon using the 15 ranked inputs, `C=1`, and a threshold of `0.50`. Notebook 03 records the chronological diagnostics and challenger results. A dry run using two historical forecast pairs reproduced all 2,000 labels after extracting the bundle and running the inference command offline.
+
 ## Competition rules
 
 
