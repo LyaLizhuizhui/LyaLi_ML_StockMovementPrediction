@@ -41,7 +41,7 @@ def predict_submission(data_dir, model_dir, test_file):
             inputs = snapshot.loc[requested['stock_id'], model.feature_names_in_]
             up = list(model.classes_).index(1)
             scores = model.predict_proba(inputs)[:, up]
-            # A score exactly at the cutoff is class 0, matching logistic predict at 0.50.
+            # An exact threshold tie receives class 0.
             batches.append(requested[['id']].assign(prediction=(scores > config['threshold']).astype(int)))
 
     return pd.concat(batches).sort_index().reset_index(drop=True)

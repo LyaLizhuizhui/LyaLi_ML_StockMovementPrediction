@@ -1,6 +1,11 @@
 /data/features.csv
-/data/leaderboard_preview
+/data/leaderboard_preview/
 /data/historical_ranked_scores.csv
+/data/submission_valid.csv
+/data/walk_forward/
 /submission_bundle/
-/__pycache__/
+/reports/
+__pycache__/
+.ipynb_checkpoints/
+/.venv-boosting/
 ML_Competition_2026.pdf

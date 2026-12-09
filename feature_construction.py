@@ -1,4 +1,4 @@
-"""Construct the daily inputs used by the ranked logistic model."""
+"""Construct the daily stock and industry-peer inputs for the forecasting models."""
 
 import numpy as np
 import pandas as pd
@@ -50,3 +50,57 @@ def add_market_ranks(features, universe):
     rank_inputs = features.loc[features.index.get_level_values('stock_id').isin(universe), RANK_SOURCES]
     ranks = rank_inputs.groupby(level='Date').rank(pct=True).add_suffix('_rank')
     return features.join(ranks)
+
+
+INDUSTRY_PEER_FEATURES = ['peer_return_1d', 'peer_up_share', 'return_5d_vs_peers']
+
+
+def load_industry_snapshot(path, universe, cutoff, *, timestamp_column='retrieved_at', allow_missing=False):
+    # Check the timestamp for each supplied classification against the forecast cutoff.
+    mapping = pd.read_csv(path, dtype=str).set_index('stock_id', verify_integrity=True)
+    mapping = mapping.reindex(universe)
+    labeled = mapping[['sector', 'industry']].notna().any(axis=1)
+    complete = mapping[['sector', 'industry']].notna().all(axis=1)
+    if not labeled.any() or (labeled & ~complete).any() or (not allow_missing and not complete.all()):
+        raise ValueError('Expected both sector and industry for each stock with an assignment.')
+    retrieved = pd.to_datetime(mapping.loc[labeled, timestamp_column], utc=True, errors='coerce')
+    if retrieved.isna().any() or retrieved.gt(cutoff).any():
+        raise ValueError(f'Industry labels must have been available by {cutoff}.')
+    return mapping
+
+
+def _industry_peer_mean(rows, column):
+    values = rows[column]
+    industry = rows.groupby(['Date', 'sector', 'industry'])[column]
+    sector = rows.groupby(['Date', 'sector'])[column]
+
+    # Subtract the stock's own observation from group totals and counts.
+    own_present = values.notna().astype(int)
+    own_value = values.fillna(0)
+    industry_count = industry.transform('count').sub(own_present)
+    sector_count = sector.transform('count').sub(own_present)
+    industry_mean = industry.transform('sum').sub(own_value).div(industry_count.where(industry_count.ge(2)))
+    sector_mean = sector.transform('sum').sub(own_value).div(sector_count.where(sector_count.ge(2)))
+    return industry_mean.fillna(sector_mean)
+
+
+def add_industry_peer_features(features, prices, sessions, mapping):
+    valid = prices['Close'].gt(0) & prices['Volume'].gt(0)
+    closes = prices.assign(Close=prices['Close'].where(valid)).pivot(
+        index='Date', columns='stock_id', values='Close',
+    ).reindex(sessions)
+    actions = prices.assign(action=prices['Dividends'].ne(0) | prices['Stock Splits'].ne(0)).pivot(
+        index='Date', columns='stock_id', values='action',
+    ).reindex_like(closes)
+    # Use exchange sessions and require five consecutive usable, action-free returns for the five-day feature.
+    returns_1d = closes.pct_change(fill_method=None).where(actions.eq(False))
+    returns_5d = closes.pct_change(5, fill_method=None).where(returns_1d.rolling(5).count().eq(5))
+    rows = pd.DataFrame({
+        name: returns.rename_axis(index='Date', columns='stock_id').stack(future_stack=True)
+        for name, returns in {'r1': returns_1d, 'r5': returns_5d}.items()
+    }).replace([np.inf, -np.inf], np.nan).join(mapping[['sector', 'industry']], on='stock_id')
+    rows['up'] = rows['r1'].gt(0).astype(float).where(rows['r1'].notna())
+    rows['peer_return_1d'] = _industry_peer_mean(rows, 'r1')
+    rows['peer_up_share'] = _industry_peer_mean(rows, 'up')
+    rows['return_5d_vs_peers'] = rows['r5'].sub(_industry_peer_mean(rows, 'r5'))
+    return features.join(rows[INDUSTRY_PEER_FEATURES], validate='one_to_one')
